@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>Joc: Asociază părțile dronei</title>
+<style>
+  :root{
+    --bg:#dbeafe; --card:#ffffff; --accent:#0ea5a4; --success:#16a34a; --danger:#ef4444; --muted:#475569;
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+  }
+  body{margin:0;background:linear-gradient(180deg,#a7f3d0 0%, #bfdbfe 100%);color:#042028;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px;overflow:auto}
+  .board{width:100%;max-width:1100px;background:rgba(255,255,255,0.95);border-radius:12px;padding:18px;box-shadow:0 8px 20px rgba(2,6,23,0.12)}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:space-between}
+  h1{margin:0;font-size:20px;text-align:center}
+  p.lead{margin:0 0 12px;color:var(--muted);text-align:center}
+  .score{background:linear-gradient(90deg,rgba(14,165,164,0.06),rgba(99,102,241,0.02));padding:8px 12px;border-radius:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:center}
+  .score b{color:var(--accent);font-size:18px}
+  .game{display:flex;gap:18px;margin-top:14px;flex-wrap:wrap;justify-content:center}
+  .left,.right{flex:1;min-width:280px}
+  .card{background:var(--card);padding:14px;border-radius:10px;box-shadow:0 6px 18px rgba(15,23,42,0.04)}
+  .draggables{display:grid;grid-template-columns:1fr;gap:10px}
+  .item{background:#f8fafc;padding:8px;border-radius:8px;cursor:grab;border:1px solid rgba(2,6,23,0.06);display:flex;align-items:center;gap:10px}
+  .item img{width:56px;height:56px;border-radius:6px;object-fit:cover;border:1px solid rgba(2,6,23,0.04)}
+  .item.locked{opacity:0.6;cursor:default}
+  .dropzones{display:grid;grid-template-columns:1fr;gap:10px}
+  .zone{min-height:72px;border-radius:8px;padding:10px;background:#f8fafc;border:2px dashed rgba(2,6,23,0.04);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .zone.hover{border-color:rgba(14,165,164,0.9);background:rgba(14,165,164,0.03)}
+  .zone.correct{border-color:var(--success);background:rgba(16,185,129,0.04)}
+  .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+  button{background:var(--accent);border:none;padding:12px 14px;border-radius:8px;color:white;font-weight:600;cursor:pointer;min-width:100px}
+  button.ghost{background:transparent;border:1px solid rgba(2,6,23,0.06);color:var(--muted)}
+  .feedback{margin-top:12px;min-height:26px;color:var(--muted);text-align:center}
+  .final{margin-top:12px;padding:12px;border-radius:8px;background:linear-gradient(90deg,rgba(99,102,241,0.06),rgba(14,165,164,0.04));display:none;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .final.show{display:flex}
+  .remaining{color:var(--muted);text-align:center}
+  @media (max-width:600px){
+    h1{font-size:18px;}
+    .item img{width:48px;height:48px;}
+    button{padding:10px;font-size:15px;}
+    .board{padding:12px;}
+    .zone{min-height:60px;}
+  }
+  /* Confetti */
+  .confetti{
+    position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;overflow:hidden;z-index:9999;
+  }
+  .confetti-piece{
+    position:absolute;width:8px;height:8px;background:hsl(var(--hue),70%,60%);opacity:0.8;
+    animation:fall 3s linear forwards;
+  }
+  @keyframes fall{
+    to{transform:translateY(100vh) rotate(720deg);opacity:0;}
+  }
+</style>
+</head>
+<body>
+  <div class="board" role="application" aria-label="Joc asocieri părți drone">
+    <header>
+      <div>
+        <h1>Asociază componentele dronei cu funcțiile lor</h1>
+        <p class="lead">Trage imaginea componentei peste funcția corectă.</p>
+      </div>
+      <div class="score" aria-live="polite">
+        <div>Scor: <b id="score">0</b>/<span id="total">6</span></div>
+        <div id="progressText" style="color:var(--muted)">Răspunsuri corecte: 0</div>
+      </div>
+    </header>
+
+    <div class="game">
+      <div class="left card">
+        <h3>Componente (trage-le)</h3>
+        <div class="draggables" id="draggables"></div>
+      </div>
+
+      <div class="right card">
+        <h3>Funcții (zone de plasare)</h3>
+        <div class="dropzones" id="dropzones"></div>
+        <div class="feedback" id="feedback" aria-live="polite"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;flex-wrap:wrap">
+          <div class="controls">
+            <button id="btnReset">Reîncepe</button>
+            <button class="ghost" id="btnShuffle">Amestecă</button>
+          </div>
+          <div><div class="remaining" id="remaining">Rămase: 6</div></div>
+        </div>
+
+        <div class="final" id="final">
+          <div id="finalMsg" style="font-weight:700;text-align:center;width:100%"></div>
+          <div style="display:flex;gap:8px;justify-content:center;width:100%;margin-top:10px">
+            <button id="playAgain">Joacă din nou</button>
+            <button class="ghost" id="viewAnswers">Vezi răspunsurile</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="confetti" id="confetti"></div>
+
+<script>
+const pairs = [
+  { id:"motor",label:"Motor fără perii (Brushless DC)",func:"Generează forța de tracțiune pentru zbor.",img:"imagini/motor.jpg"},
+  { id:"esc",label:"ESC (Electronic Speed Controller)",func:"Controlează viteza și sensul motoarelor.",img:"imagini/esc.jpg"},
+  { id:"elice",label:"Elice",func:"Transformă rotația motorului în portanță.",img:"imagini/elice.jpg"},
+  { id:"fc",label:"Flight Controller",func:"Gestionează stabilitatea și comenzile dronei.",img:"imagini/flightcontroller.jpg"},
+  { id:"gps",label:"GPS",func:"Permite localizarea și zborul autonom.",img:"imagini/gps.jpg"},
+  { id:"camera",label:"Cameră RGB",func:"Realizează fotografii și filmări aeriene.",img:"imagini/camera.jpg"}
+];
+let score=0,correctCount=0,total=pairs.length;
+const draggablesBox=document.getElementById('draggables'),dropzonesBox=document.getElementById('dropzones');
+document.getElementById('total').textContent=total;
+
+function shuffleArray(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+
+function buildBoard(){
+  draggablesBox.innerHTML='';dropzonesBox.innerHTML='';
+  const left=shuffleArray([...pairs]);const right=shuffleArray([...pairs]);
+  left.forEach(p=>{
+    const d=document.createElement('div');
+    d.className='item';d.draggable=true;d.id='item-'+p.id;d.dataset.id=p.id;
+    d.innerHTML=`<img src="${p.img}" alt="${p.label}"><div>${p.label}</div>`;
+    draggablesBox.appendChild(d);
+  });
+  right.forEach(p=>{
+    const z=document.createElement('div');
+    z.className='zone';z.id='zone-'+p.id;z.dataset.id=p.id;
+    z.innerHTML=`<div style="flex:1">${p.func}</div><div class="hint"></div>`;
+    dropzonesBox.appendChild(z);
+  });
+  attachEvents();
+  updateCounters();
+}
+
+function attachEvents(){
+  document.querySelectorAll('.item').forEach(it=>{
+    it.addEventListener('dragstart',e=>{e.dataTransfer.setData('id',it.dataset.id)});
+  });
+  document.querySelectorAll('.zone').forEach(z=>{
+    z.addEventListener('dragover',e=>e.preventDefault());
+    z.addEventListener('drop',e=>{
+      const id=e.dataTransfer.getData('id');const item=document.getElementById('item-'+id);
+      simulateDrop(item,z);
+    });
+  });
+}
+
+function simulateDrop(item,zone){
+  if(!item||!zone||item.classList.contains('locked'))return;
+  const itemId=item.dataset.id,zoneId=zone.dataset.id;
+  if(itemId===zoneId){
+    zone.classList.add('correct');item.classList.add('locked');item.draggable=false;
+    const clone=item.cloneNode(true);clone.style.marginLeft='auto';zone.appendChild(clone);
+    correctAnswer();
+  }else{
+    zone.querySelector('.hint').textContent='❌ Încearcă din nou';
+  }
+}
+
+function correctAnswer(){
+  score++;correctCount++;
+  document.getElementById('score').textContent=score;
+  document.getElementById('remaining').textContent=`Rămase: ${total-correctCount}`;
+  if(correctCount===total){setTimeout(showFinal,400);}
+}
+function updateCounters(){
+  score=0;correctCount=0;
+  document.getElementById('score').textContent=score;
+  document.getElementById('remaining').textContent=`Rămase: ${total}`;
+}
+
+function showFinal(){
+  const f=document.getElementById('final');
+  document.getElementById('finalMsg').textContent="🎉 Felicitări! Ai asociat corect toate elementele! 🎉";
+  f.classList.add('show');
+  launchConfetti();
+}
+
+function launchConfetti(){
+  const c=document.getElementById('confetti');
+  for(let i=0;i<60;i++){
+    const piece=document.createElement('div');
+    piece.className='confetti-piece';
+    piece.style.left=Math.random()*100+'%';
+    piece.style.top='-10px';
+    piece.style.setProperty('--hue',Math.floor(Math.random()*360));
+    piece.style.animationDelay=Math.random()+'s';
+    piece.style.transform=`rotate(${Math.random()*360}deg)`;
+    c.appendChild(piece);
+    setTimeout(()=>piece.remove(),3500);
+  }
+}
+
+document.getElementById('btnShuffle').addEventListener('click',()=>{buildBoard();});
+document.getElementById('btnReset').addEventListener('click',()=>{buildBoard();});
+document.getElementById('playAgain').addEventListener('click',()=>{buildBoard();document.getElementById('final').classList.remove('show');});
+document.getElementById('viewAnswers').addEventListener('click',()=>{document.getElementById('finalMsg').textContent='Răspunsuri afișate';});
+
+buildBoard();
+</script>
+</body>
+</html>
